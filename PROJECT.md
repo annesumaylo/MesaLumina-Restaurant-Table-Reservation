@@ -1,6 +1,6 @@
 # MesaLumina: Restaurant Table Reservation
 
-**Developer:** Mitch Ann Ceñal (BSIT-3A) · **Users:** Host staff, Diner
+**Developer:** Mitch Ann Ceñal (BSIT-3A) · **Users:** Host staff, Diner  
 **Final pull request deadline:** Friday, December 4
 
 ---
@@ -23,7 +23,7 @@ To develop a reservation system that assigns tables by party size and time slot.
 - Key feature: when a diner books, the system picks the smallest free table that fits the party for that slot, and refuses the booking when none is free
 - Search or filter on the main list, with pagination once records pass 20
 
-**Main CRUD resources (minimum):** Tables, Time slots, Reservations
+**Main CRUD resources (minimum):** Tables, Time slots, Reservations  
 **Key feature beyond CRUD:** When a diner books, the system picks the smallest free table that fits the party for that slot, and refuses the booking when none is free
 
 ## Who can do what
