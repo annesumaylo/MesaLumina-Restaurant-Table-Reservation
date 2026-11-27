@@ -1,84 +1,500 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from './api.js'
+import './App.css'
 
-// Example feature: Notes (Create, Read, Update, Delete).
-// Replace this with your own system, but keep the pattern:
-// React component -> api.js -> /api/<file>.php -> MySQL
+const STATUS_OPTIONS = ['pending', 'confirmed', 'arrived', 'no_show', 'cancelled']
 
-const isStaging = window.location.hostname.includes('-dev.')
+const DEMO_ACCOUNTS = [
+  {
+    label: 'Administrator',
+    role: 'Host Staff',
+    email: 'admin@mesalumina.com',
+    password: 'MesaHost@123',
+  },
+  {
+    label: 'Diner Account 1',
+    role: 'Diner',
+    email: 'juan@gmail.com',
+    password: 'Diner@123',
+  },
+  {
+    label: 'Diner Account 2',
+    role: 'Diner',
+    email: 'maria@gmail.com',
+    password: 'Diner@123',
+  },
+]
+
+
+function todayString() {
+  const now = new Date()
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+  return local.toISOString().slice(0, 10)
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  const [year, month, day] = String(value).slice(0, 10).split('-')
+  return new Date(Number(year), Number(month) - 1, Number(day)).toLocaleDateString(
+    undefined,
+    { month: 'short', day: 'numeric', year: 'numeric' },
+  )
+}
+
+function formatTime(value) {
+  if (!value) return '—'
+  const [hourText, minuteText] = String(value).split(':')
+  const hour = Number(hourText)
+  const suffix = hour >= 12 ? 'PM' : 'AM'
+  const displayHour = hour % 12 || 12
+  return `${displayHour}:${minuteText || '00'} ${suffix}`
+}
+
+function statusLabel(status) {
+  return String(status || 'pending').replace('_', ' ')
+}
+
+function getErrorMessage(error) {
+  return error?.message || 'Something went wrong. Please try again.'
+}
 
 export default function App() {
-  const [notes, setNotes] = useState([])
-  const [title, setTitle] = useState('')
-  const [editing, setEditing] = useState(null)   // { id, title }
-  const [error, setError] = useState('')
+  const [user, setUser] = useState(null)
+  const [page, setPage] = useState('Dashboard')
+  const [reservations, setReservations] = useState([])
+  const [timeSlots, setTimeSlots] = useState([])
   const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [email, setEmail] = useState('admin@mesalumina.com')
+  const [password, setPassword] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [dateFilter, setDateFilter] = useState('')
+  const [slotForm, setSlotForm] = useState({ slot_name: '', start_time: '', end_time: '' })
+  const [editingSlot, setEditingSlot] = useState(null)
 
-  async function load() {
+  function selectDemoAccount(account) {
+  setEmail(account.email)
+  setPassword(account.password)
+  setError('')
+}
+
+  const loadDashboard = useCallback(async () => {
+    setError('')
+    const [reservationData, slotData] = await Promise.all([
+      api.get('reservations.php'),
+      api.get('time_slots.php'),
+    ])
+    setReservations(Array.isArray(reservationData) ? reservationData : [])
+    setTimeSlots(Array.isArray(slotData) ? slotData : [])
+  }, [])
+
+  // The host-only time-slots endpoint also verifies whether a host session exists.
+  useEffect(() => {
+    let active = true
+    async function restoreSession() {
+      try {
+        const slots = await api.get('time_slots.php')
+        const reservationData = await api.get('reservations.php')
+        if (!active) return
+        setTimeSlots(Array.isArray(slots) ? slots : [])
+        setReservations(Array.isArray(reservationData) ? reservationData : [])
+        setUser({ name: 'MesaLumina Host', role: 'host_staff' })
+      } catch {
+        if (active) setUser(null)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    restoreSession()
+    return () => { active = false }
+  }, [])
+
+  const todayReservations = useMemo(
+    () => reservations.filter((item) => String(item.reservation_date).slice(0, 10) === todayString()),
+    [reservations],
+  )
+  const pendingCount = reservations.filter((item) => item.status === 'pending').length
+  const confirmedCount = reservations.filter((item) => item.status === 'confirmed').length
+  const totalGuestsToday = todayReservations.reduce((sum, item) => sum + Number(item.party_size || 0), 0)
+
+  const filteredReservations = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return reservations.filter((item) => {
+      const matchesSearch = !term || [
+        item.diner_name, item.table_number, item.slot_name, item.id,
+      ].some((value) => String(value ?? '').toLowerCase().includes(term))
+      const matchesStatus = statusFilter === 'all' || item.status === statusFilter
+      const matchesDate = !dateFilter || String(item.reservation_date).slice(0, 10) === dateFilter
+      return matchesSearch && matchesStatus && matchesDate
+    })
+  }, [reservations, search, statusFilter, dateFilter])
+
+  async function handleLogin(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
     try {
-      setError('')
-      setNotes(await api.get('notes.php'))
-    } catch (e) {
-      setError(e.message)
+      const result = await api.post('login.php', { email: email.trim(), password })
+      if (result?.user?.role !== 'host_staff') {
+        await api.post('logout.php', {})
+        throw new Error('This dashboard is for host staff accounts only.')
+      }
+      setUser(result.user)
+      setPassword('')
+      await loadDashboard()
+    } catch (err) {
+      setUser(null)
+      setError(getErrorMessage(err))
     } finally {
-      setLoading(false)
+      setBusy(false)
     }
   }
-  useEffect(() => { load() }, [])
 
-  async function add(e) {
-    e.preventDefault()
-    if (!title.trim()) return
-    try { await api.post('notes.php', { title }); setTitle(''); load() }
-    catch (e) { setError(e.message) }
+  async function handleLogout() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('logout.php', {})
+    } catch (err) {
+      // Clear the local view even if the server session has already expired.
+      setError(`Logout request: ${getErrorMessage(err)}`)
+    } finally {
+      setUser(null)
+      setReservations([])
+      setTimeSlots([])
+      setPage('Dashboard')
+      setBusy(false)
+    }
   }
-  async function save(e) {
-    e.preventDefault()
-    try { await api.put(`notes.php?id=${editing.id}`, { title: editing.title }); setEditing(null); load() }
-    catch (e) { setError(e.message) }
+
+  async function updateReservationStatus(reservation, status) {
+    if (reservation.status === status) return
+    setError('')
+    setNotice('')
+    try {
+      await api.put(`reservations.php?id=${reservation.id}`, { status })
+      setReservations((current) => current.map((item) =>
+        item.id === reservation.id ? { ...item, status } : item,
+      ))
+      setNotice(`Reservation #${reservation.id} updated to ${statusLabel(status)}.`)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
   }
-  async function remove(id) {
-    if (!confirm('Delete this note?')) return
-    try { await api.del(`notes.php?id=${id}`); load() }
-    catch (e) { setError(e.message) }
+
+  async function deleteReservation(reservation) {
+    if (!window.confirm(`Delete reservation #${reservation.id}? This cannot be undone.`)) return
+    setError('')
+    setNotice('')
+    try {
+      await api.del(`reservations.php?id=${reservation.id}`)
+      setReservations((current) => current.filter((item) => item.id !== reservation.id))
+      setNotice(`Reservation #${reservation.id} deleted.`)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  function resetSlotForm() {
+    setSlotForm({ slot_name: '', start_time: '', end_time: '' })
+    setEditingSlot(null)
+  }
+
+  async function saveTimeSlot(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      const payload = {
+        slot_name: slotForm.slot_name.trim(),
+        start_time: slotForm.start_time,
+        end_time: slotForm.end_time,
+      }
+      if (editingSlot) {
+        await api.put(`time_slots.php?id=${editingSlot.id}`, payload)
+        setNotice('Time slot updated.')
+      } else {
+        await api.post('time_slots.php', payload)
+        setNotice('Time slot created.')
+      }
+      const updated = await api.get('time_slots.php')
+      setTimeSlots(Array.isArray(updated) ? updated : [])
+      resetSlotForm()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  function startEditingSlot(slot) {
+    setEditingSlot(slot)
+    setSlotForm({
+      slot_name: slot.slot_name || '',
+      start_time: String(slot.start_time || '').slice(0, 5),
+      end_time: String(slot.end_time || '').slice(0, 5),
+    })
+  }
+
+  async function deleteTimeSlot(slot) {
+    if (!window.confirm(`Delete the "${slot.slot_name}" time slot?`)) return
+    setError('')
+    setNotice('')
+    try {
+      await api.del(`time_slots.php?id=${slot.id}`)
+      setTimeSlots((current) => current.filter((item) => item.id !== slot.id))
+      if (editingSlot?.id === slot.id) resetSlotForm()
+      setNotice('Time slot deleted.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  if (loading) {
+    return <div className="app-loading"><div className="loading-mark">M</div><p>Preparing your dining room...</p></div>
+  }
+
+  if (!user) {
+    return (
+      <main className="login-screen">
+        <section className="login-story">
+          <div className="brand brand-light">
+            <span className="brand-mark">M</span>
+            <span><strong>MesaLumina</strong><small>RESTAURANT RESERVATIONS</small></span>
+          </div>
+          <div className="login-story-copy">
+            <span className="eyebrow light-eyebrow">A warmer welcome starts here</span>
+            <h1>Every table has<br /><em>a story.</em></h1>
+            <p>Thoughtful dining, beautifully organized. Manage your reservations with clarity and care.</p>
+          </div>
+          <div className="story-footer">HOSPITALITY, MADE SIMPLE <span>✦</span></div>
+        </section>
+        <section className="login-panel">
+          <form className="login-form" onSubmit={handleLogin}>
+            <span className="eyebrow">HOST STAFF PORTAL</span>
+            <h2>Welcome back</h2>
+            <p className="form-intro">Sign in to manage your restaurant reservations.</p>
+            {error && <div className="alert alert-error" role="alert">{error}</div>}
+            <label htmlFor="email">Email address</label>
+            <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@mesalumina.com" required />
+            <label htmlFor="password">Password</label>
+            <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" required />
+            <button
+  className="button button-primary login-submit"
+  disabled={busy}
+>
+  {busy ? 'Signing in...' : 'Sign in'} <span>→</span>
+</button>
+
+<div className="demo-accounts">
+  <div className="demo-heading">
+    <div>
+      <span className="eyebrow">QUICK ACCESS</span>
+      <h3>Demo Accounts</h3>
+    </div>
+    <span className="demo-badge">3 ACCOUNTS</span>
+  </div>
+
+  <p className="demo-description">
+    Select an account to automatically fill in the login details.
+  </p>
+
+  <div className="demo-list">
+    {DEMO_ACCOUNTS.map((account) => (
+      <button
+        key={account.email}
+        type="button"
+        className="demo-account"
+        onClick={() => selectDemoAccount(account)}
+        disabled={busy}
+      >
+        <span className="demo-avatar">
+          {account.label.charAt(0)}
+        </span>
+
+        <span className="demo-account-info">
+          <strong>{account.label}</strong>
+          <small>{account.email}</small>
+          <small className="demo-role">{account.role}</small>
+        </span>
+
+        <span className="demo-select">Use →</span>
+      </button>
+    ))}
+  </div>
+</div>
+
+<p className="login-footnote">
+  Authorized host staff only
+</p>
+          </form>
+          <div className="login-bottom">© {new Date().getFullYear()} MesaLumina. Made for memorable moments.</div>
+        </section>
+      </main>
+    )
   }
 
   return (
-    <main className="wrap">
-      {isStaging && <div className="staging">STAGING: this is your dev branch, not the released version</div>}
-      <h1>IT304 Project Template</h1>
-      <p className="muted">React frontend → PHP API → MySQL. Replace this page with your own system.</p>
-
-      <form onSubmit={add} className="row">
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New note…" maxLength={200} />
-        <button>Add</button>
-      </form>
-
-      {error && <p className="error">⚠ {error}</p>}
-      {loading ? <p className="muted">Loading…</p> : (
-        <ul className="list">
-          {notes.map((n) => (
-            <li key={n.id}>
-              {editing?.id === n.id ? (
-                <form onSubmit={save} className="row">
-                  <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} autoFocus />
-                  <button>Save</button>
-                  <button type="button" className="ghost" onClick={() => setEditing(null)}>Cancel</button>
-                </form>
-              ) : (
-                <>
-                  <span>{n.title}</span>
-                  <span className="actions">
-                    <button className="ghost" onClick={() => setEditing({ id: n.id, title: n.title })}>Edit</button>
-                    <button className="ghost danger" onClick={() => remove(n.id)}>Delete</button>
-                  </span>
-                </>
-              )}
-            </li>
+    <div className="dashboard-shell">
+      <aside className="sidebar">
+        <div className="brand sidebar-brand">
+          <span className="brand-mark">M</span>
+          <span><strong>MesaLumina</strong><small>RESTAURANT</small></span>
+        </div>
+        <div className="nav-caption">WORKSPACE</div>
+        <nav className="side-nav" aria-label="Main navigation">
+          {[
+            ['Dashboard', '⌂'],
+            ['Reservations', '▤'],
+            ['Time Slots', '◷'],
+            ['Tables', '▦'],
+          ].map(([label, icon]) => (
+            <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => { setPage(label); setError(''); setNotice('') }}>
+              <span className="nav-icon">{icon}</span>{label}
+              {label === 'Reservations' && <span className="nav-count">{reservations.length}</span>}
+              {label === 'Tables' && <span className="nav-soon">API needed</span>}
+            </button>
           ))}
-          {notes.length === 0 && <li className="muted">No notes yet.</li>}
-        </ul>
-      )}
-    </main>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-note"><span className="note-spark">✦</span><strong>Hospitality first.</strong><p>A little organization makes every visit feel special.</p></div>
+          <div className="profile">
+            <div className="avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
+            <div className="profile-info"><strong>{user.name || 'Host Staff'}</strong><span>Host staff</span></div>
+            <button className="logout-icon" onClick={handleLogout} title="Sign out" aria-label="Sign out">↗</button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <header className="topbar">
+          <div>
+            <div className="breadcrumb">MESA LUMINA <span>/</span> {page.toUpperCase()}</div>
+            <h1>{page === 'Dashboard' ? 'Good day' : page}</h1>
+          </div>
+          <div className="topbar-right">
+            <span className="today-label">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+            <div className="top-avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
+          </div>
+        </header>
+
+        {(error || notice) && (
+          <div className={`alert ${error ? 'alert-error' : 'alert-success'}`} role="status">
+            {error || notice}
+            <button onClick={() => { setError(''); setNotice('') }} aria-label="Dismiss message">×</button>
+          </div>
+        )}
+
+        {page === 'Dashboard' && (
+          <section className="page-content">
+            <div className="welcome-row">
+              <div><span className="eyebrow">YOUR RESTAURANT AT A GLANCE</span><h2>Make room for something wonderful.</h2><p>Here’s what’s happening at MesaLumina today.</p></div>
+              <button className="button button-primary" onClick={() => setPage('Reservations')}>View reservations <span>→</span></button>
+            </div>
+            <div className="stats-grid">
+              <article className="stat-card stat-featured"><div className="stat-top"><span>Today's reservations</span><span className="stat-icon">▤</span></div><strong>{todayReservations.length}</strong><small>Bookings scheduled for today</small></article>
+              <article className="stat-card"><div className="stat-top"><span>Guests today</span><span className="stat-icon">♧</span></div><strong>{totalGuestsToday}</strong><small>Total guests expected today</small></article>
+              <article className="stat-card"><div className="stat-top"><span>Awaiting confirmation</span><span className="stat-icon">◷</span></div><strong>{pendingCount}</strong><small>Reservations marked pending</small></article>
+              <article className="stat-card"><div className="stat-top"><span>Confirmed bookings</span><span className="stat-icon">✓</span></div><strong>{confirmedCount}</strong><small>Across all reservation dates</small></article>
+            </div>
+            <div className="content-grid">
+              <section className="content-card recent-card">
+                <div className="section-heading"><div><span className="eyebrow">THE LATEST</span><h3>Recent reservations</h3></div><button className="text-button" onClick={() => setPage('Reservations')}>See all <span>→</span></button></div>
+                {reservations.length === 0 ? <div className="empty-state"><span>✦</span><strong>No reservations yet</strong><p>New diner bookings will appear here.</p></div> : (
+                  <div className="recent-list">
+                    {[...reservations].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 5).map((item) => (
+                      <div className="recent-item" key={item.id}>
+                        <div className="guest-avatar">{(item.diner_name || 'G').slice(0, 1).toUpperCase()}</div>
+                        <div className="recent-guest"><strong>{item.diner_name || `Guest #${item.diner_id}`}</strong><span>{formatDate(item.reservation_date)} · {item.slot_name || 'Time slot'}</span></div>
+                        <div className="recent-meta"><strong>{item.party_size} guests</strong><span className={`status status-${item.status}`}>{statusLabel(item.status)}</span></div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+              <section className="content-card quick-card">
+                <span className="eyebrow">QUICK ACCESS</span><h3>Keep service flowing.</h3><p>Jump into the tools you use most to keep every reservation on track.</p>
+                <button className="quick-link" onClick={() => setPage('Reservations')}><span className="quick-icon">▤</span><span><strong>Manage reservations</strong><small>Review guests and booking status</small></span><b>→</b></button>
+                <button className="quick-link" onClick={() => setPage('Time Slots')}><span className="quick-icon">◷</span><span><strong>Manage time slots</strong><small>Set your available dining times</small></span><b>→</b></button>
+                <button className="quick-link" onClick={() => setPage('Tables')}><span className="quick-icon">▦</span><span><strong>Table overview</strong><small>Table management setup</small></span><b>→</b></button>
+              </section>
+            </div>
+            <div className="dashboard-footer"><span>✦</span> A thoughtful experience begins long before the first course.</div>
+          </section>
+        )}
+
+        {page === 'Reservations' && (
+          <section className="page-content">
+            <div className="page-intro"><div><span className="eyebrow">GUEST BOOKING MANAGEMENT</span><h2>Reservations</h2><p>Review bookings and keep every guest experience on schedule.</p></div><div className="intro-count"><strong>{reservations.length}</strong><span>total bookings</span></div></div>
+            <section className="content-card table-card">
+              <div className="filters">
+                <div className="search-box"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search guest, table, slot or ID..." /></div>
+                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status"><option value="all">All statuses</option>{STATUS_OPTIONS.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
+                <input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} aria-label="Filter by reservation date" />
+                <button className="button button-soft" onClick={() => { setSearch(''); setStatusFilter('all'); setDateFilter('') }}>Reset</button>
+              </div>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead><tr><th>GUEST</th><th>DATE & TIME</th><th>TABLE</th><th>PARTY</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                  <tbody>
+                    {filteredReservations.map((item) => {
+                      const isFinal = ['cancelled', 'arrived', 'no_show'].includes(item.status)
+                      return <tr key={item.id}>
+                        <td><div className="table-guest"><span className="guest-avatar">{(item.diner_name || 'G').slice(0, 1).toUpperCase()}</span><span><strong>{item.diner_name || `Guest #${item.diner_id}`}</strong><small>Reservation #{item.id}</small></span></div></td>
+                        <td><strong>{formatDate(item.reservation_date)}</strong><small className="cell-sub">{item.slot_name || '—'}</small></td>
+                        <td><span className="table-number">{item.table_number || '—'}</span></td>
+                        <td>{item.party_size} <span className="muted">guests</span></td>
+                        <td><span className={`status status-${item.status}`}>{statusLabel(item.status)}</span></td>
+                        <td><div className="row-actions"><select className="status-select" value={item.status} disabled={isFinal} onChange={(e) => updateReservationStatus(item, e.target.value)} aria-label={`Update reservation ${item.id} status`}>{STATUS_OPTIONS.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><button className="icon-action danger-action" title="Delete reservation" onClick={() => deleteReservation(item)}>×</button></div></td>
+                      </tr>
+                    })}
+                    {filteredReservations.length === 0 && <tr><td colSpan="6"><div className="empty-state compact"><strong>No matching reservations</strong><p>Try changing your search or filters.</p></div></td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="table-foot">Showing {filteredReservations.length} of {reservations.length} reservations</div>
+            </section>
+          </section>
+        )}
+
+        {page === 'Time Slots' && (
+          <section className="page-content">
+            <div className="page-intro"><div><span className="eyebrow">DINING SCHEDULE</span><h2>Time slots</h2><p>Manage the reservation periods available to your diners.</p></div><div className="intro-count"><strong>{timeSlots.length}</strong><span>active time slots</span></div></div>
+            <div className="slots-layout">
+              <section className="content-card slot-form-card">
+                <span className="eyebrow">{editingSlot ? 'EDIT SCHEDULE' : 'CREATE SCHEDULE'}</span><h3>{editingSlot ? 'Update time slot' : 'Add a time slot'}</h3><p className="card-description">Set a name and the start and end time for a dining period.</p>
+                <form onSubmit={saveTimeSlot} className="slot-form">
+                  <label htmlFor="slot-name">Slot name</label><input id="slot-name" value={slotForm.slot_name} onChange={(e) => setSlotForm({ ...slotForm, slot_name: e.target.value })} placeholder="e.g. Lunch" maxLength="50" required />
+                  <div className="time-inputs"><div><label htmlFor="slot-start">Start time</label><input id="slot-start" type="time" value={slotForm.start_time} onChange={(e) => setSlotForm({ ...slotForm, start_time: e.target.value })} required /></div><div><label htmlFor="slot-end">End time</label><input id="slot-end" type="time" value={slotForm.end_time} onChange={(e) => setSlotForm({ ...slotForm, end_time: e.target.value })} required /></div></div>
+                  <button className="button button-primary full-button" disabled={busy}>{editingSlot ? 'Save changes' : 'Create time slot'} <span>→</span></button>
+                  {editingSlot && <button type="button" className="button button-soft full-button" onClick={resetSlotForm}>Cancel editing</button>}
+                </form>
+              </section>
+              <section className="content-card slot-list-card">
+                <div className="section-heading"><div><span className="eyebrow">YOUR SCHEDULE</span><h3>Available time slots</h3></div><span className="slot-total">{timeSlots.length} total</span></div>
+                {timeSlots.length === 0 ? <div className="empty-state"><span>◷</span><strong>No time slots created</strong><p>Add a schedule to start accepting reservations.</p></div> : <div className="slot-list">
+                  {timeSlots.map((slot) => <div className="slot-item" key={slot.id}>
+                    <div className="slot-clock">◷</div><div className="slot-details"><strong>{slot.slot_name}</strong><span>{formatTime(slot.start_time)} – {formatTime(slot.end_time)}</span></div>
+                    <div className="slot-actions"><button className="text-button" onClick={() => startEditingSlot(slot)}>Edit</button><button className="text-button delete-text" onClick={() => deleteTimeSlot(slot)}>Delete</button></div>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          </section>
+        )}
+
+        {page === 'Tables' && (
+          <section className="page-content">
+            <div className="page-intro"><div><span className="eyebrow">RESTAURANT FLOOR</span><h2>Table overview</h2><p>Review the table setup for your dining room.</p></div></div>
+            <section className="content-card setup-card">
+              <div className="setup-icon">▦</div><span className="eyebrow">BACKEND CONNECTION NEEDED</span><h3>Your table data is defined in MySQL.</h3>
+              <p>Your database already contains <strong>restaurant_tables</strong>, including table number, seat count and status. To display and manage all tables accurately, we need a dedicated PHP endpoint such as <strong>tables.php</strong>. It has not been included in the API files reviewed so far, so this page is intentionally not showing invented table availability.</p>
+              <div className="setup-details"><span>Database table</span><strong>restaurant_tables</strong><span>Known fields</span><strong>table_number · seat_count · status</strong></div>
+            </section>
+          </section>
+        )}
+      </main>
+    </div>
   )
 }
