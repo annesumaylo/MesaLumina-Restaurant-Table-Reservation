@@ -92,25 +92,48 @@ export default function App() {
   }, [])
 
   // The host-only time-slots endpoint also verifies whether a host session exists.
-  useEffect(() => {
-    let active = true
-    async function restoreSession() {
-      try {
-        const slots = await api.get('time_slots.php')
-        const reservationData = await api.get('reservations.php')
-        if (!active) return
-        setTimeSlots(Array.isArray(slots) ? slots : [])
-        setReservations(Array.isArray(reservationData) ? reservationData : [])
-        setUser({ name: 'MesaLumina Host', role: 'host_staff' })
-      } catch {
-        if (active) setUser(null)
-      } finally {
-        if (active) setLoading(false)
-      }
+// Restore the actual logged-in user from the PHP session.
+useEffect(() => {
+  let active = true
+
+  async function restoreSession() {
+    try {
+      const session = await api.get('me.php')
+
+      if (!active) return
+
+      const loggedInUser = session.user
+
+      setUser(loggedInUser)
+      setPage(
+        loggedInUser.role === 'host_staff'
+          ? 'Dashboard'
+          : 'My Reservations'
+      )
+
+      const [reservationData, slotData] = await Promise.all([
+        api.get('reservations.php'),
+        api.get('time_slots.php'),
+      ])
+
+      if (!active) return
+
+      setReservations(Array.isArray(reservationData) ? reservationData : [])
+      setTimeSlots(Array.isArray(slotData) ? slotData : [])
+
+    } catch {
+      if (active) setUser(null)
+    } finally {
+      if (active) setLoading(false)
     }
-    restoreSession()
-    return () => { active = false }
-  }, [])
+  }
+
+  restoreSession()
+
+  return () => {
+    active = false
+  }
+}, [])
 
   const todayReservations = useMemo(
     () => reservations.filter((item) => String(item.reservation_date).slice(0, 10) === todayString()),
@@ -132,27 +155,43 @@ export default function App() {
     })
   }, [reservations, search, statusFilter, dateFilter])
 
-  async function handleLogin(event) {
-    event.preventDefault()
-    setError('')
-    setBusy(true)
-    try {
-      const result = await api.post('login.php', { email: email.trim(), password })
-      if (result?.user?.role !== 'host_staff') {
-        await api.post('logout.php', {})
-        throw new Error('This dashboard is for host staff accounts only.')
-      }
-      setUser(result.user)
-      setPassword('')
-      await loadDashboard()
-    } catch (err) {
-      setUser(null)
-      setError(getErrorMessage(err))
-    } finally {
-      setBusy(false)
-    }
-  }
+async function handleLogin(event) {
+  event.preventDefault()
+  setError('')
+  setNotice('')
+  setBusy(true)
 
+  try {
+    const result = await api.post('login.php', {
+      email: email.trim(),
+      password,
+    })
+
+    const loggedInUser = result?.user
+
+    if (!loggedInUser || !['host_staff', 'diner'].includes(loggedInUser.role)) {
+      await api.post('logout.php', {})
+      throw new Error('Invalid user account.')
+    }
+
+    setUser(loggedInUser)
+    setPassword('')
+
+    setPage(
+      loggedInUser.role === 'host_staff'
+        ? 'Dashboard'
+        : 'My Reservations'
+    )
+
+    await loadDashboard()
+
+  } catch (err) {
+    setUser(null)
+    setError(getErrorMessage(err))
+  } finally {
+    setBusy(false)
+  }
+}
   async function handleLogout() {
     setBusy(true)
     setError('')

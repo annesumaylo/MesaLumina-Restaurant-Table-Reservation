@@ -3,9 +3,14 @@
 
 require_once __DIR__ . '/_auth.php';
 
-require_role('host_staff');
-
 $method = $_SERVER['REQUEST_METHOD'];
+
+if ($method === 'GET') {
+    require_login();
+} elseif (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
+    require_role('host_staff');
+}
+
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
 switch ($method) {
