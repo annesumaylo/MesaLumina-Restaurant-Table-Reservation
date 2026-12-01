@@ -32,6 +32,10 @@ function validate_reservation_input(array $data): array {
         json_out(['error' => 'Invalid reservation date. Use YYYY-MM-DD'], 422);
     }
 
+    if ($dateObject < new DateTimeImmutable('today')) {
+        json_out(['error' => 'Reservation date cannot be in the past'], 422);
+    }
+
     return [
         'party_size' => $partySize,
         'slot_id' => $slotId,

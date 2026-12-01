@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from './api.js'
 import './App.css'
 
+const PAGE_SIZE = 20
 const STATUS_OPTIONS = ['pending', 'confirmed', 'arrived', 'no_show', 'cancelled']
 
 const DEMO_ACCOUNTS = [
@@ -58,6 +59,15 @@ function getErrorMessage(error) {
   return error?.message || 'Something went wrong. Please try again.'
 }
 
+// Reservations are required; time slots are optional so a role that cannot
+// read them (or a temporary failure) never logs the user out.
+async function fetchAll() {
+  const reservations = await api.get('reservations.php')
+  let slots = []
+  try { slots = await api.get('time_slots.php') } catch { slots = [] }
+  return [reservations, slots]
+}
+
 export default function App() {
   const [user, setUser] = useState(null)
   const [page, setPage] = useState('Dashboard')
@@ -74,6 +84,11 @@ export default function App() {
   const [dateFilter, setDateFilter] = useState('')
   const [slotForm, setSlotForm] = useState({ slot_name: '', start_time: '', end_time: '' })
   const [editingSlot, setEditingSlot] = useState(null)
+  const [tables, setTables] = useState([])
+  const [tableForm, setTableForm] = useState({ table_number: '', seat_count: '', status: 'available' })
+  const [editingTable, setEditingTable] = useState(null)
+  const [resPage, setResPage] = useState(1)
+  const [bookingForm, setBookingForm] = useState({ reservation_date: '', time_slot_id: '', party_size: 2 })
 
   function selectDemoAccount(account) {
   setEmail(account.email)
@@ -83,10 +98,7 @@ export default function App() {
 
   const loadDashboard = useCallback(async () => {
     setError('')
-    const [reservationData, slotData] = await Promise.all([
-      api.get('reservations.php'),
-      api.get('time_slots.php'),
-    ])
+    const [reservationData, slotData] = await fetchAll()
     setReservations(Array.isArray(reservationData) ? reservationData : [])
     setTimeSlots(Array.isArray(slotData) ? slotData : [])
   }, [])
@@ -111,10 +123,7 @@ useEffect(() => {
           : 'My Reservations'
       )
 
-      const [reservationData, slotData] = await Promise.all([
-        api.get('reservations.php'),
-        api.get('time_slots.php'),
-      ])
+      const [reservationData, slotData] = await fetchAll()
 
       if (!active) return
 
@@ -154,6 +163,29 @@ useEffect(() => {
       return matchesSearch && matchesStatus && matchesDate
     })
   }, [reservations, search, statusFilter, dateFilter])
+
+const isHost = user?.role === 'host_staff'
+  // Diners only ever see their own bookings (the API should enforce this too).
+  const myReservations = useMemo(
+    () => (user?.id == null ? reservations : reservations.filter((r) => String(r.diner_id) === String(user.id))),
+    [reservations, user],
+  )
+
+useEffect(() => { setResPage(1) }, [search, statusFilter, dateFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredReservations.length / PAGE_SIZE))
+  const currentPage = Math.min(resPage, totalPages)
+  const pageStart = (currentPage - 1) * PAGE_SIZE
+  const pagedReservations = filteredReservations.slice(pageStart, pageStart + PAGE_SIZE)
+
+  useEffect(() => {
+    if (!isHost || page !== 'Tables') return
+    let active = true
+    api.get('tables.php')
+      .then((data) => { if (active) setTables(Array.isArray(data) ? data : []) })
+      .catch((err) => { if (active) setError(getErrorMessage(err)) })
+    return () => { active = false }
+  }, [isHost, page])
 
 async function handleLogin(event) {
   event.preventDefault()
@@ -237,6 +269,96 @@ async function handleLogin(event) {
     }
   }
 
+  async function createReservation(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      await api.post('reservations.php', {
+        reservation_date: bookingForm.reservation_date,
+        slot_id: Number(bookingForm.time_slot_id),
+        party_size: Number(bookingForm.party_size),
+      })
+      const updated = await api.get('reservations.php')
+      setReservations(Array.isArray(updated) ? updated : [])
+      setBookingForm({ reservation_date: '', time_slot_id: '', party_size: 2 })
+      setNotice('Reservation booked. A table has been assigned for you.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function cancelMyReservation(reservation) {
+    if (!window.confirm(`Cancel reservation #${reservation.id}?`)) return
+    setError('')
+    setNotice('')
+    try {
+      await api.put(`reservations.php?id=${reservation.id}`, { status: 'cancelled' })
+      setReservations((current) => current.map((item) =>
+        item.id === reservation.id ? { ...item, status: 'cancelled' } : item,
+      ))
+      setNotice(`Reservation #${reservation.id} cancelled.`)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  function resetTableForm() {
+    setTableForm({ table_number: '', seat_count: '', status: 'available' })
+    setEditingTable(null)
+  }
+
+  async function saveTable(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      const payload = {
+        table_number: tableForm.table_number.trim(),
+        seat_count: Number(tableForm.seat_count),
+        status: tableForm.status,
+      }
+      if (editingTable) {
+        await api.put(`tables.php?id=${editingTable.id}`, payload)
+        setNotice('Table updated.')
+      } else {
+        await api.post('tables.php', payload)
+        setNotice('Table created.')
+      }
+      const updated = await api.get('tables.php')
+      setTables(Array.isArray(updated) ? updated : [])
+      resetTableForm()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  function startEditingTable(table) {
+    setEditingTable(table)
+    setTableForm({
+      table_number: table.table_number || '',
+      seat_count: String(table.seat_count ?? ''),
+      status: table.status || 'available',
+    })
+  }
+
+  async function deleteTable(table) {
+    if (!window.confirm(`Delete table ${table.table_number}?`)) return
+    setError('')
+    setNotice('')
+    try {
+      await api.del(`tables.php?id=${table.id}`)
+      setTables((current) => current.filter((item) => item.id !== table.id))
+      if (editingTable?.id === table.id) resetTableForm()
+      setNotice('Table deleted.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
   function resetSlotForm() {
     setSlotForm({ slot_name: '', start_time: '', end_time: '' })
     setEditingSlot(null)
@@ -311,7 +433,7 @@ async function handleLogin(event) {
         </section>
         <section className="login-panel">
           <form className="login-form" onSubmit={handleLogin}>
-            <span className="eyebrow">HOST STAFF PORTAL</span>
+            <span className="eyebrow">RESERVATION PORTAL</span>
             <h2>Welcome back</h2>
             <p className="form-intro">Sign in to manage your restaurant reservations.</p>
             {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -365,7 +487,7 @@ async function handleLogin(event) {
 </div>
 
 <p className="login-footnote">
-  Authorized host staff only
+  Host staff and registered diners
 </p>
           </form>
           <div className="login-bottom">© {new Date().getFullYear()} MesaLumina. Made for memorable moments.</div>
@@ -383,16 +505,14 @@ async function handleLogin(event) {
         </div>
         <div className="nav-caption">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
-          {[
-            ['Dashboard', '⌂'],
-            ['Reservations', '▤'],
-            ['Time Slots', '◷'],
-            ['Tables', '▦'],
-          ].map(([label, icon]) => (
+          {(isHost
+            ? [['Dashboard', '⌂'], ['Reservations', '▤'], ['Time Slots', '◷'], ['Tables', '▦']]
+            : [['My Reservations', '▤']]
+          ).map(([label, icon]) => (
             <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => { setPage(label); setError(''); setNotice('') }}>
               <span className="nav-icon">{icon}</span>{label}
               {label === 'Reservations' && <span className="nav-count">{reservations.length}</span>}
-              {label === 'Tables' && <span className="nav-soon">API needed</span>}
+              
             </button>
           ))}
         </nav>
@@ -400,7 +520,7 @@ async function handleLogin(event) {
           <div className="sidebar-note"><span className="note-spark">✦</span><strong>Hospitality first.</strong><p>A little organization makes every visit feel special.</p></div>
           <div className="profile">
             <div className="avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
-            <div className="profile-info"><strong>{user.name || 'Host Staff'}</strong><span>Host staff</span></div>
+            <div className="profile-info"><strong>{user.name || (isHost ? 'Host Staff' : 'Diner')}</strong><span>{isHost ? 'Host staff' : 'Diner'}</span></div>
             <button className="logout-icon" onClick={handleLogout} title="Sign out" aria-label="Sign out">↗</button>
           </div>
         </div>
@@ -425,7 +545,7 @@ async function handleLogin(event) {
           </div>
         )}
 
-        {page === 'Dashboard' && (
+        {isHost && page === 'Dashboard' && (
           <section className="page-content">
             <div className="welcome-row">
               <div><span className="eyebrow">YOUR RESTAURANT AT A GLANCE</span><h2>Make room for something wonderful.</h2><p>Here’s what’s happening at MesaLumina today.</p></div>
@@ -463,7 +583,7 @@ async function handleLogin(event) {
           </section>
         )}
 
-        {page === 'Reservations' && (
+        {isHost && page === 'Reservations' && (
           <section className="page-content">
             <div className="page-intro"><div><span className="eyebrow">GUEST BOOKING MANAGEMENT</span><h2>Reservations</h2><p>Review bookings and keep every guest experience on schedule.</p></div><div className="intro-count"><strong>{reservations.length}</strong><span>total bookings</span></div></div>
             <section className="content-card table-card">
@@ -477,7 +597,7 @@ async function handleLogin(event) {
                 <table className="data-table">
                   <thead><tr><th>GUEST</th><th>DATE & TIME</th><th>TABLE</th><th>PARTY</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
                   <tbody>
-                    {filteredReservations.map((item) => {
+                    {pagedReservations.map((item) => {
                       const isFinal = ['cancelled', 'arrived', 'no_show'].includes(item.status)
                       return <tr key={item.id}>
                         <td><div className="table-guest"><span className="guest-avatar">{(item.diner_name || 'G').slice(0, 1).toUpperCase()}</span><span><strong>{item.diner_name || `Guest #${item.diner_id}`}</strong><small>Reservation #{item.id}</small></span></div></td>
@@ -492,12 +612,19 @@ async function handleLogin(event) {
                   </tbody>
                 </table>
               </div>
-              <div className="table-foot">Showing {filteredReservations.length} of {reservations.length} reservations</div>
+              <div className="table-foot pager">
+                <span>Showing {filteredReservations.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredReservations.length)} of {filteredReservations.length} ({reservations.length} total)</span>
+                {totalPages > 1 && <div className="pager-controls">
+                  <button className="button button-soft" disabled={currentPage === 1} onClick={() => setResPage(currentPage - 1)}>← Prev</button>
+                  <span>Page {currentPage} of {totalPages}</span>
+                  <button className="button button-soft" disabled={currentPage === totalPages} onClick={() => setResPage(currentPage + 1)}>Next →</button>
+                </div>}
+              </div>
             </section>
           </section>
         )}
 
-        {page === 'Time Slots' && (
+        {isHost && page === 'Time Slots' && (
           <section className="page-content">
             <div className="page-intro"><div><span className="eyebrow">DINING SCHEDULE</span><h2>Time slots</h2><p>Manage the reservation periods available to your diners.</p></div><div className="intro-count"><strong>{timeSlots.length}</strong><span>active time slots</span></div></div>
             <div className="slots-layout">
@@ -523,14 +650,73 @@ async function handleLogin(event) {
           </section>
         )}
 
-        {page === 'Tables' && (
+        {isHost && page === 'Tables' && (
           <section className="page-content">
-            <div className="page-intro"><div><span className="eyebrow">RESTAURANT FLOOR</span><h2>Table overview</h2><p>Review the table setup for your dining room.</p></div></div>
-            <section className="content-card setup-card">
-              <div className="setup-icon">▦</div><span className="eyebrow">BACKEND CONNECTION NEEDED</span><h3>Your table data is defined in MySQL.</h3>
-              <p>Your database already contains <strong>restaurant_tables</strong>, including table number, seat count and status. To display and manage all tables accurately, we need a dedicated PHP endpoint such as <strong>tables.php</strong>. It has not been included in the API files reviewed so far, so this page is intentionally not showing invented table availability.</p>
-              <div className="setup-details"><span>Database table</span><strong>restaurant_tables</strong><span>Known fields</span><strong>table_number · seat_count · status</strong></div>
-            </section>
+            <div className="page-intro"><div><span className="eyebrow">RESTAURANT FLOOR</span><h2>Tables</h2><p>Manage seating. Bookings are auto-assigned to the smallest free table that fits.</p></div><div className="intro-count"><strong>{tables.length}</strong><span>tables</span></div></div>
+            <div className="slots-layout">
+              <section className="content-card slot-form-card">
+                <span className="eyebrow">{editingTable ? 'EDIT TABLE' : 'NEW TABLE'}</span><h3>{editingTable ? 'Update table' : 'Add a table'}</h3><p className="card-description">Set the table number, how many seats it has and whether it can be booked.</p>
+                <form onSubmit={saveTable} className="slot-form">
+                  <label htmlFor="table-number">Table number</label>
+                  <input id="table-number" value={tableForm.table_number} onChange={(e) => setTableForm({ ...tableForm, table_number: e.target.value })} placeholder="e.g. T1" maxLength="20" required />
+                  <label htmlFor="table-seats">Seat count</label>
+                  <input id="table-seats" type="number" min="1" max="50" value={tableForm.seat_count} onChange={(e) => setTableForm({ ...tableForm, seat_count: e.target.value })} required />
+                  <label htmlFor="table-status">Status</label>
+                  <select id="table-status" value={tableForm.status} onChange={(e) => setTableForm({ ...tableForm, status: e.target.value })}>
+                    <option value="available">Available</option>
+                    <option value="maintenance">Maintenance</option>
+                  </select>
+                  <button className="button button-primary full-button">{editingTable ? 'Save changes' : 'Create table'} <span>→</span></button>
+                  {editingTable && <button type="button" className="button button-soft full-button" onClick={resetTableForm}>Cancel editing</button>}
+                </form>
+              </section>
+              <section className="content-card slot-list-card">
+                <div className="section-heading"><div><span className="eyebrow">YOUR FLOOR</span><h3>All tables</h3></div><span className="slot-total">{tables.length} total</span></div>
+                {tables.length === 0 ? <div className="empty-state"><span>▦</span><strong>No tables yet</strong><p>Add a table so diners can book.</p></div> : <div className="slot-list">
+                  {tables.map((table) => <div className="slot-item" key={table.id}>
+                    <div className="slot-clock">▦</div>
+                    <div className="slot-details"><strong>Table {table.table_number}</strong><span>{table.seat_count} seats · <span className={`status status-${table.status}`}>{table.status}</span></span></div>
+                    <div className="slot-actions"><button className="text-button" onClick={() => startEditingTable(table)}>Edit</button><button className="text-button delete-text" onClick={() => deleteTable(table)}>Delete</button></div>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          </section>
+        )}
+
+        {!isHost && page === 'My Reservations' && (
+          <section className="page-content">
+            <div className="page-intro"><div><span className="eyebrow">YOUR TABLE AWAITS</span><h2>My reservations</h2><p>Book a table and manage your upcoming visits.</p></div><div className="intro-count"><strong>{myReservations.length}</strong><span>my bookings</span></div></div>
+            <div className="slots-layout">
+              <section className="content-card slot-form-card">
+                <span className="eyebrow">NEW BOOKING</span><h3>Book a table</h3><p className="card-description">Choose a date, a time slot and your party size. We assign the best available table.</p>
+                <form onSubmit={createReservation} className="slot-form">
+                  <label htmlFor="book-date">Date</label>
+                  <input id="book-date" type="date" min={todayString()} value={bookingForm.reservation_date} onChange={(e) => setBookingForm({ ...bookingForm, reservation_date: e.target.value })} required />
+                  <label htmlFor="book-slot">Time slot</label>
+                  <select id="book-slot" value={bookingForm.time_slot_id} onChange={(e) => setBookingForm({ ...bookingForm, time_slot_id: e.target.value })} required>
+                    <option value="">Select a time slot</option>
+                    {timeSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.slot_name} · {formatTime(slot.start_time)} – {formatTime(slot.end_time)}</option>)}
+                  </select>
+                  <label htmlFor="book-party">Party size</label>
+                  <input id="book-party" type="number" min="1" max="20" value={bookingForm.party_size} onChange={(e) => setBookingForm({ ...bookingForm, party_size: e.target.value })} required />
+                  <button className="button button-primary full-button" disabled={busy}>{busy ? 'Booking...' : 'Book reservation'} <span>→</span></button>
+                </form>
+              </section>
+              <section className="content-card slot-list-card">
+                <div className="section-heading"><div><span className="eyebrow">YOUR BOOKINGS</span><h3>Upcoming &amp; past</h3></div><span className="slot-total">{myReservations.length} total</span></div>
+                {myReservations.length === 0 ? <div className="empty-state"><span>✦</span><strong>No reservations yet</strong><p>Book your first table using the form.</p></div> : <div className="slot-list">
+                  {myReservations.map((item) => {
+                    const canCancel = ['pending', 'confirmed'].includes(item.status)
+                    return <div className="slot-item" key={item.id}>
+                      <div className="slot-clock">◷</div>
+                      <div className="slot-details"><strong>{formatDate(item.reservation_date)} · {item.slot_name || 'Time slot'}</strong><span>{item.party_size} guests · Table {item.table_number || '—'} · <span className={`status status-${item.status}`}>{statusLabel(item.status)}</span></span></div>
+                      <div className="slot-actions">{canCancel && <button className="text-button delete-text" onClick={() => cancelMyReservation(item)}>Cancel</button>}</div>
+                    </div>
+                  })}
+                </div>}
+              </section>
+            </div>
           </section>
         )}
       </main>

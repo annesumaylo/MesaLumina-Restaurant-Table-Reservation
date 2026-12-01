@@ -2,7 +2,7 @@
 -- =============================================
 -- MESALUMINA: RESTAURANT TABLE RESERVATION
 -- Database: mesalumina_db
--- Activity #3: THE DATABASE
+-- IT304 Activity #5
 -- =============================================
 
 -- Remove existing tables in foreign-key order.
@@ -165,26 +165,30 @@ INSERT INTO time_slots
 -- SAMPLE RESERVATIONS
 -- =============================================
 
--- TEST SCENARIO 1: EXISTING BOOKINGS
--- December 1, 2026 - Lunch
--- All available tables are already reserved.
--- T05 is under maintenance.
+-- Dates are relative to the day the file is imported, so the test
+-- scenarios stay in the future (the API rejects past dates).
+
+-- TEST SCENARIO 1: FULLY BOOKED SLOT
+-- Tomorrow - Lunch (slot 2)
+-- Every available table is already reserved (T05 is in maintenance).
+-- Any diner booking for tomorrow's Lunch should be refused.
 
 INSERT INTO reservations
 (diner_id, table_id, slot_id, party_size,
  reservation_date, status) VALUES
 
-(2, 1, 1, 2, '2026-12-01', 'confirmed'),
-(2, 2, 1, 4, '2026-12-01', 'confirmed'),
-(3, 3, 1, 6, '2026-12-01', 'confirmed'),
-(3, 4, 1, 8, '2026-12-01', 'confirmed');
+(2, 1, 2, 2, CURDATE() + INTERVAL 1 DAY, 'confirmed'),
+(2, 2, 2, 4, CURDATE() + INTERVAL 1 DAY, 'confirmed'),
+(3, 3, 2, 6, CURDATE() + INTERVAL 1 DAY, 'confirmed'),
+(3, 4, 2, 8, CURDATE() + INTERVAL 1 DAY, 'confirmed');
 
 
 -- TEST SCENARIO 2: AVAILABLE SLOT
--- December 2, 2026 - Lunch
+-- The day after tomorrow - Lunch
 -- All available tables are free.
 -- A diner booking for 3 guests should receive T02,
 -- because it is the smallest table that fits 3 guests.
+-- A party of 9 should be refused (no table has 9 seats).
 
 
 -- =============================================
