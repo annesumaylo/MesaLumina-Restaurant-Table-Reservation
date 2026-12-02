@@ -535,6 +535,7 @@ async function handleLogin(event) {
           <div className="topbar-right">
             <span className="today-label">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
             <div className="top-avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
+            <button className="button button-soft topbar-logout" onClick={handleLogout} disabled={busy}>Sign out</button> 
           </div>
         </header>
 
