@@ -209,6 +209,69 @@ switch ($method) {
             ], 403);
         }
 
+        // Host edits booking details (date, slot, party size).
+        if (isset($data['reservation_date']) || isset($data['slot_id']) || isset($data['party_size'])) {
+
+            if (in_array($reservation['status'], ['cancelled', 'arrived', 'no_show'], true)) {
+                json_out(['error' => 'This reservation is already in a final status'], 409);
+            }
+
+            $input = validate_reservation_input($data);
+            $pdo = db();
+
+            try {
+                $pdo->beginTransaction();
+
+                $slotCheck = $pdo->prepare('SELECT id FROM time_slots WHERE id = ?');
+                $slotCheck->execute([$input['slot_id']]);
+
+                if (!$slotCheck->fetch()) {
+                    $pdo->rollBack();
+                    json_out(['error' => 'Selected time slot does not exist'], 422);
+                }
+
+                // Ignore this booking's own row so it does not block itself.
+                $table = find_smallest_available_table(
+                    $pdo,
+                    $input['party_size'],
+                    $input['slot_id'],
+                    $input['reservation_date'],
+                    $id
+                );
+
+                if (!$table) {
+                    $pdo->rollBack();
+                    json_out(['error' => 'No suitable table is available for this date and time slot'], 409);
+                }
+
+                $stmt = $pdo->prepare(
+                    'UPDATE reservations
+                     SET table_id = ?, slot_id = ?, party_size = ?, reservation_date = ?
+                     WHERE id = ?'
+                );
+                $stmt->execute([
+                    $table['id'],
+                    $input['slot_id'],
+                    $input['party_size'],
+                    $input['reservation_date'],
+                    $id
+                ]);
+
+                $pdo->commit();
+
+                json_out([
+                    'message' => 'Reservation updated',
+                    'assigned_table' => $table['table_number']
+                ]);
+
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+        }
+
         $status = $data['status'] ?? '';
 
         $allowed = [

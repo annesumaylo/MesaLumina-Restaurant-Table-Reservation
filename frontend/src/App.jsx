@@ -89,6 +89,8 @@ export default function App() {
   const [editingTable, setEditingTable] = useState(null)
   const [resPage, setResPage] = useState(1)
   const [bookingForm, setBookingForm] = useState({ reservation_date: '', time_slot_id: '', party_size: 2 })
+  const [editingRes, setEditingRes] = useState(null)
+  const [editForm, setEditForm] = useState({ reservation_date: '', slot_id: '', party_size: 2 })
 
   function selectDemoAccount(account) {
   setEmail(account.email)
@@ -266,6 +268,37 @@ async function handleLogin(event) {
       setNotice(`Reservation #${reservation.id} deleted.`)
     } catch (err) {
       setError(getErrorMessage(err))
+    }
+  }
+
+  function startEditingReservation(item) {
+    setEditingRes(item)
+    setEditForm({
+      reservation_date: String(item.reservation_date).slice(0, 10),
+      slot_id: String(item.slot_id),
+      party_size: item.party_size,
+    })
+  }
+
+  async function saveReservationEdit(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      const result = await api.put(`reservations.php?id=${editingRes.id}`, {
+        reservation_date: editForm.reservation_date,
+        slot_id: Number(editForm.slot_id),
+        party_size: Number(editForm.party_size),
+      })
+      const updated = await api.get('reservations.php')
+      setReservations(Array.isArray(updated) ? updated : [])
+      setNotice(`Reservation #${editingRes.id} updated. Assigned table: ${result.assigned_table}.`)
+      setEditingRes(null)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -586,6 +619,25 @@ async function handleLogin(event) {
         {isHost && page === 'Reservations' && (
           <section className="page-content">
             <div className="page-intro"><div><span className="eyebrow">GUEST BOOKING MANAGEMENT</span><h2>Reservations</h2><p>Review bookings and keep every guest experience on schedule.</p></div><div className="intro-count"><strong>{reservations.length}</strong><span>total bookings</span></div></div>
+            {editingRes && (
+              <section className="content-card slot-form-card">
+                <span className="eyebrow">EDIT BOOKING</span>
+                <h3>Edit reservation #{editingRes.id}</h3>
+                <p className="card-description">The table is re-assigned automatically and may change. If nothing is free, the original booking is kept.</p>
+                <form onSubmit={saveReservationEdit} className="slot-form">
+                  <label htmlFor="edit-date">Date</label>
+                  <input id="edit-date" type="date" min={todayString()} value={editForm.reservation_date} onChange={(e) => setEditForm({ ...editForm, reservation_date: e.target.value })} required />
+                  <label htmlFor="edit-slot">Time slot</label>
+                  <select id="edit-slot" value={editForm.slot_id} onChange={(e) => setEditForm({ ...editForm, slot_id: e.target.value })} required>
+                    {timeSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.slot_name} · {formatTime(slot.start_time)} – {formatTime(slot.end_time)}</option>)}
+                  </select>
+                  <label htmlFor="edit-party">Party size</label>
+                  <input id="edit-party" type="number" min="1" max="20" value={editForm.party_size} onChange={(e) => setEditForm({ ...editForm, party_size: e.target.value })} required />
+                  <button className="button button-primary full-button" disabled={busy}>Save changes <span>→</span></button>
+                  <button type="button" className="button button-soft full-button" onClick={() => setEditingRes(null)}>Cancel</button>
+                </form>
+              </section>
+            )}
             <section className="content-card table-card">
               <div className="filters">
                 <div className="search-box"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search guest, table, slot or ID..." /></div>
@@ -605,7 +657,7 @@ async function handleLogin(event) {
                         <td><span className="table-number">{item.table_number || '—'}</span></td>
                         <td>{item.party_size} <span className="muted">guests</span></td>
                         <td><span className={`status status-${item.status}`}>{statusLabel(item.status)}</span></td>
-                        <td><div className="row-actions"><select className="status-select" value={item.status} disabled={isFinal} onChange={(e) => updateReservationStatus(item, e.target.value)} aria-label={`Update reservation ${item.id} status`}>{STATUS_OPTIONS.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><button className="icon-action danger-action" title="Delete reservation" onClick={() => deleteReservation(item)}>×</button></div></td>
+                        <td><div className="row-actions"><select className="status-select" value={item.status} disabled={isFinal} onChange={(e) => updateReservationStatus(item, e.target.value)} aria-label={`Update reservation ${item.id} status`}>{STATUS_OPTIONS.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><button className="icon-action" title="Edit reservation" disabled={isFinal} onClick={() => startEditingReservation(item)}>✎</button><button className="icon-action danger-action" title="Delete reservation" onClick={() => deleteReservation(item)}>×</button></div></td>
                       </tr>
                     })}
                     {filteredReservations.length === 0 && <tr><td colSpan="6"><div className="empty-state compact"><strong>No matching reservations</strong><p>Try changing your search or filters.</p></div></td></tr>}

@@ -48,7 +48,8 @@ function find_smallest_available_table(
     PDO $pdo,
     int $partySize,
     int $slotId,
-    string $reservationDate
+    string $reservationDate,
+    int $excludeReservationId = 0
 ): ?array {
 
     $sql = "
@@ -63,6 +64,7 @@ function find_smallest_available_table(
                 AND r.slot_id = ?
                 AND r.reservation_date = ?
                 AND r.status IN ('pending', 'confirmed', 'arrived')
+                AND r.id <> ?
           )
         ORDER BY t.seat_count ASC, t.id ASC
         LIMIT 1
@@ -74,7 +76,8 @@ function find_smallest_available_table(
     $stmt->execute([
         $partySize,
         $slotId,
-        $reservationDate
+        $reservationDate,
+        $excludeReservationId
     ]);
 
     $table = $stmt->fetch();

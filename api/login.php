@@ -47,6 +47,7 @@ try {
 
     // Start authenticated session.
     start_api_session();
+    session_regenerate_id(true);
 
     // Store user information in session.
     $_SESSION['user'] = [
