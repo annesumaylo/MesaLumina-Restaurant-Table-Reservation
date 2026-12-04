@@ -520,8 +520,7 @@ async function handleLogin(event) {
           <div className="sidebar-note"><span className="note-spark">✦</span><strong>Hospitality first.</strong><p>A little organization makes every visit feel special.</p></div>
           <div className="profile">
             <div className="avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
-            <div className="profile-info"><strong>{user.name || (isHost ? 'Host Staff' : 'Diner')}</strong><span>{isHost ? 'Host staff' : 'Diner'}</span></div>
-            <button className="logout-icon" onClick={handleLogout} title="Sign out" aria-label="Sign out">↗</button>
+            <div className="profile-info"><strong>{user.name || (isHost ? 'Host Staff' : 'Diner')}</strong><span>{isHost ? 'Host staff' : 'Diner'}</span></div> 
           </div>
         </div>
       </aside>
@@ -535,15 +534,9 @@ async function handleLogin(event) {
           <div className="topbar-right">
             <span className="today-label">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
             <div className="top-avatar">{(user.name || 'H').slice(0, 1).toUpperCase()}</div>
-            <button
-            className="button button-soft topbar-logout"
-            onClick={handleLogout}
-            disabled={busy}
-            >
-            Sign out
-            </button>
-            </div>
-            </header>
+        
+          </div>
+          </header>
 
         {(error || notice) && (
           <div className={`alert ${error ? 'alert-error' : 'alert-success'}`} role="status">
@@ -726,6 +719,19 @@ async function handleLogin(event) {
             </div>
           </section>
         )}
+      
+
+        <div className="bottom-logout-container">
+          <button
+            className="button button-soft bottom-logout"
+            onClick={handleLogout}
+            disabled={busy}
+          >
+            {busy ? 'Signing out...' : 'Sign out'}
+          </button>
+        </div>
+
+     
       </main>
     </div>
   )

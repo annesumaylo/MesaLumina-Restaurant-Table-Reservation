@@ -372,8 +372,15 @@ input, select { color: var(--ink); }
 .pager-controls .button { min-height: 32px; }
 .pager-controls button:disabled { cursor: not-allowed; }
 
-/* Sign out button for phones (the sidebar profile box is hidden there) */
-.topbar-logout { display: none; align-items: center; min-height: 36px; padding: 0 14px; font-size: 12px; }
-@media (max-width: 760px) {
-  .topbar-logout { display: inline-flex; }
+/* Sign out button at the very bottom of the website */
+.bottom-logout-container {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 30px;
+}
+
+.bottom-logout {
+  min-height: 36px;
+  padding: 0 24px;
+  font-size: 12px;
 }
