@@ -278,6 +278,10 @@ async function handleLogin(event) {
       slot_id: String(item.slot_id),
       party_size: item.party_size,
     })
+    // Bring the edit form into view (it sits above the table).
+    setTimeout(() => {
+      document.getElementById('edit-booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 50)
   }
 
   async function saveReservationEdit(event) {
@@ -620,7 +624,7 @@ async function handleLogin(event) {
           <section className="page-content">
             <div className="page-intro"><div><span className="eyebrow">GUEST BOOKING MANAGEMENT</span><h2>Reservations</h2><p>Review bookings and keep every guest experience on schedule.</p></div><div className="intro-count"><strong>{reservations.length}</strong><span>total bookings</span></div></div>
             {editingRes && (
-              <section className="content-card slot-form-card">
+              <section id="edit-booking" className="content-card slot-form-card">
                 <span className="eyebrow">EDIT BOOKING</span>
                 <h3>Edit reservation #{editingRes.id}</h3>
                 <p className="card-description">The table is re-assigned automatically and may change. If nothing is free, the original booking is kept.</p>
