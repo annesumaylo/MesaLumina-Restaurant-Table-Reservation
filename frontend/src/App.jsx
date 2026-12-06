@@ -306,27 +306,49 @@ async function handleLogin(event) {
     }
   }
 
-  async function createReservation(event) {
-    event.preventDefault()
-    setError('')
-    setNotice('')
-    setBusy(true)
-    try {
-      await api.post('reservations.php', {
-        reservation_date: bookingForm.reservation_date,
-        slot_id: Number(bookingForm.time_slot_id),
-        party_size: Number(bookingForm.party_size),
-      })
-      const updated = await api.get('reservations.php')
-      setReservations(Array.isArray(updated) ? updated : [])
-      setBookingForm({ reservation_date: '', time_slot_id: '', party_size: 2 })
-      setNotice('Reservation booked. A table has been assigned for you.')
-    } catch (err) {
-      setError(getErrorMessage(err))
-    } finally {
-      setBusy(false)
+ 
+async function createReservation(event) {
+  event.preventDefault()
+  setError('')
+  setNotice('')
+  setBusy(true)
+
+  try {
+    await api.post('reservations.php', {
+      reservation_date: bookingForm.reservation_date,
+      slot_id: Number(bookingForm.time_slot_id),
+      party_size: Number(bookingForm.party_size),
+    })
+
+    const updated = await api.get('reservations.php')
+    setReservations(Array.isArray(updated) ? updated : [])
+
+    setBookingForm({
+      reservation_date: '',
+      time_slot_id: '',
+      party_size: 2
+    })
+
+    setNotice('Reservation booked. A table has been assigned for you.')
+
+  } catch (err) {
+    const message = getErrorMessage(err)
+
+    if (message.toLowerCase().includes('already have a reservation')) {
+      window.alert(
+        'Reservation Already Exists!\n\n' +
+        'You already booked a table for this date and time slot.\n\n' +
+        'Please choose another time slot.'
+      )
+    } else {
+      setError(message)
     }
+
+  } finally {
+    setBusy(false)
   }
+}
+
 
   async function cancelMyReservation(reservation) {
     if (!window.confirm(`Cancel reservation #${reservation.id}?`)) return

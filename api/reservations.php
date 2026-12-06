@@ -77,6 +77,21 @@ switch ($method) {
                 ], 422);
             }
 
+// Check if this diner already has an active reservation
+// for the same date and time slot.
+if (check_duplicate_diner_reservation(
+    $pdo,
+    (int)$user['id'],
+    $data['reservation_date'],
+    (int)$data['slot_id']
+)) {
+    $pdo->rollBack();
+
+    json_out([
+        'error' => 'You already have a reservation for this date and time slot. Please choose another available time slot.'
+    ], 409);
+}
+
             // Find the smallest suitable available table.
             $table = find_smallest_available_table(
                 $pdo,

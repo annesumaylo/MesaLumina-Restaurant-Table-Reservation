@@ -84,3 +84,35 @@ function find_smallest_available_table(
 
     return $table ?: null;
 }
+
+// Prevent one diner from having duplicate active reservations
+// for the same date and time slot.
+function check_duplicate_diner_reservation(
+    PDO $pdo,
+    int $dinerId,
+    string $reservationDate,
+    int $slotId,
+    int $excludeReservationId = 0
+): bool {
+
+    $stmt = $pdo->prepare("
+        SELECT id
+        FROM reservations
+        WHERE diner_id = ?
+          AND reservation_date = ?
+          AND slot_id = ?
+          AND status IN ('pending', 'confirmed', 'arrived')
+          AND id <> ?
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    $stmt->execute([
+        $dinerId,
+        $reservationDate,
+        $slotId,
+        $excludeReservationId
+    ]);
+
+    return (bool) $stmt->fetch();
+}
