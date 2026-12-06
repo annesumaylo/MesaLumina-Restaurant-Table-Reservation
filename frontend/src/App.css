@@ -384,3 +384,72 @@ input, select { color: var(--ink); }
   padding: 0 24px;
   font-size: 12px;
 }
+/* MEAL PERIOD RESERVATION SECTIONS */
+
+.meal-sections {
+  display: grid;
+  gap: 22px;
+}
+
+.meal-section {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+}
+
+.meal-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 19px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.meal-section-header h3 {
+  margin: 5px 0 0;
+  font: 600 21px 'Playfair Display', serif;
+}
+
+.meal-section-header p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.meal-count {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 50%;
+  color: var(--burgundy);
+  background: #f4ece7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.meal-section .table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.meal-section .data-table {
+  min-width: 780px;
+}
+
+.meal-section .empty-state {
+  min-height: 135px;
+}
+
+.meal-outside-notice {
+  padding: 14px 17px;
+  border: 1px solid #ead9b8;
+  border-radius: 4px;
+  color: #795c2d;
+  background: #fbf5e9;
+  font-size: 11px;
+  line-height: 1.6;
+}

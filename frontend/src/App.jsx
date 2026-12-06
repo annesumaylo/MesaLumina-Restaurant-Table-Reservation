@@ -4,7 +4,52 @@ import './App.css'
 
 const PAGE_SIZE = 20
 const STATUS_OPTIONS = ['pending', 'confirmed', 'arrived', 'no_show', 'cancelled']
+const MEAL_PERIODS = [
+  {
+    key: 'breakfast',
+    title: 'Breakfast Guest',
+    hours: '6:00 AM – 10:30 AM',
+    start: 6 * 60,
+    end: 10 * 60 + 30,
+  },
+  {
+    key: 'lunch',
+    title: 'Lunch Guest',
+    hours: '11:00 AM – 5:00 PM',
+    start: 11 * 60,
+    end: 17 * 60,
+  },
+  {
+    key: 'dinner',
+    title: 'Dinner Guest',
+    hours: '6:00 PM – 9:00 PM',
+    start: 18 * 60,
+    end: 21 * 60,
+  },
+]
 
+function getMealPeriod(reservation) {
+  const startTime = reservation.start_time
+  const endTime = reservation.end_time
+
+  if (!startTime || !endTime) return 'outside'
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(':').map(Number)
+    return hours * 60 + minutes
+  }
+
+  const start = toMinutes(startTime)
+  const end = toMinutes(endTime)
+
+  if (end <= start) return 'outside'
+
+  const period = MEAL_PERIODS.find(
+    (meal) => start >= meal.start && end <= meal.end
+  )
+
+  return period ? period.key : 'outside'
+}
 const DEMO_ACCOUNTS = [
   {
     label: 'Administrator',
@@ -672,23 +717,149 @@ async function createReservation(event) {
                 <button className="button button-soft" onClick={() => { setSearch(''); setStatusFilter('all'); setDateFilter('') }}>Reset</button>
               </div>
               <div className="table-scroll">
-                <table className="data-table">
-                  <thead><tr><th>GUEST</th><th>DATE & TIME</th><th>TABLE</th><th>PARTY</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
-                  <tbody>
-                    {pagedReservations.map((item) => {
-                      const isFinal = ['cancelled', 'arrived', 'no_show'].includes(item.status)
-                      return <tr key={item.id}>
-                        <td><div className="table-guest"><span className="guest-avatar">{(item.diner_name || 'G').slice(0, 1).toUpperCase()}</span><span><strong>{item.diner_name || `Guest #${item.diner_id}`}</strong><small>Reservation #{item.id}</small></span></div></td>
-                        <td><strong>{formatDate(item.reservation_date)}</strong><small className="cell-sub">{item.slot_name || '—'}</small></td>
-                        <td><span className="table-number">{item.table_number || '—'}</span></td>
-                        <td>{item.party_size} <span className="muted">guests</span></td>
-                        <td><span className={`status status-${item.status}`}>{statusLabel(item.status)}</span></td>
-                        <td><div className="row-actions"><select className="status-select" value={item.status} disabled={isFinal} onChange={(e) => updateReservationStatus(item, e.target.value)} aria-label={`Update reservation ${item.id} status`}>{STATUS_OPTIONS.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select><button className="icon-action" title="Edit reservation" disabled={isFinal} onClick={() => startEditingReservation(item)}>✎</button><button className="icon-action danger-action" title="Delete reservation" onClick={() => deleteReservation(item)}>×</button></div></td>
-                      </tr>
-                    })}
-                    {filteredReservations.length === 0 && <tr><td colSpan="6"><div className="empty-state compact"><strong>No matching reservations</strong><p>Try changing your search or filters.</p></div></td></tr>}
-                  </tbody>
-                </table>
+              
+<div className="meal-sections">
+  {MEAL_PERIODS.map((meal) => {
+    const mealReservations = pagedReservations.filter(
+      (item) => getMealPeriod(item) === meal.key
+    )
+
+    return (
+      <section className="meal-section" key={meal.key}>
+        <div className="meal-section-header">
+          <div>
+            <h3>{meal.title}</h3>
+            <p>{meal.hours}</p>
+          </div>
+          <span className="meal-count">{mealReservations.length}</span>
+        </div>
+
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>GUEST</th>
+                <th>DATE</th>
+                <th>TIME</th>
+                <th>TABLE</th>
+                <th>PARTY</th>
+                <th>STATUS</th>
+                <th>ACTIONS</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {mealReservations.map((item) => {
+                const isFinal = ['cancelled', 'arrived', 'no_show'].includes(item.status)
+
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="table-guest">
+                        <span className="guest-avatar">
+                          {(item.diner_name || 'G').slice(0, 1).toUpperCase()}
+                        </span>
+                        <span>
+                          <strong>{item.diner_name || `Guest #${item.diner_id}`}</strong>
+                          <small>Reservation #{item.id}</small>
+                        </span>
+                      </div>
+                    </td>
+
+                    <td><strong>{formatDate(item.reservation_date)}</strong></td>
+                    <td><strong>{item.slot_name || '—'}</strong></td>
+                    <td><span className="table-number">{item.table_number || '—'}</span></td>
+                    <td>{item.party_size} <span className="muted">guests</span></td>
+                    <td>
+                      <span className={`status status-${item.status}`}>
+                        {statusLabel(item.status)}
+                      </span>
+                    </td>
+
+                    <td>
+                      <div className="row-actions">
+                        <select
+                          className="status-select"
+                          value={item.status}
+                          disabled={isFinal}
+                          onChange={(e) => updateReservationStatus(item, e.target.value)}
+                          aria-label={`Update reservation ${item.id} status`}
+                        >
+                          {STATUS_OPTIONS.map((status) => (
+                            <option key={status} value={status}>
+                              {statusLabel(status)}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          className="icon-action"
+                          title="Edit reservation"
+                          disabled={isFinal}
+                          onClick={() => startEditingReservation(item)}
+                        >
+                          ✎
+                        </button>
+
+                        <button
+                          className="icon-action danger-action"
+                          title="Delete reservation"
+                          onClick={() => deleteReservation(item)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+
+              {mealReservations.length === 0 && (
+                <tr>
+                  <td colSpan="7">
+                    <div className="empty-state compact">
+                      <strong>No {meal.key} reservations</strong>
+                      <p>Reservations for this meal period will appear here.</p>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )
+  })}
+
+  {pagedReservations.some((item) => getMealPeriod(item) === 'outside') && (
+    <div className="meal-outside-notice">
+      <strong>Outside meal periods</strong>
+      <p>
+        Some reservations have time slots that do not fit completely
+        within the Breakfast, Lunch, or Dinner schedules.
+        Please check your time-slot settings.
+      </p>
+      <ul>
+        {pagedReservations
+          .filter((item) => getMealPeriod(item) === 'outside')
+          .map((item) => (
+            <li key={item.id}>
+              {item.diner_name || `Guest #${item.diner_id}`} —
+              {formatDate(item.reservation_date)} — {item.slot_name || 'Unknown time slot'}
+            </li>
+          ))}
+      </ul>
+    </div>
+  )}
+
+  {filteredReservations.length === 0 && (
+    <div className="empty-state compact">
+      <strong>No matching reservations</strong>
+      <p>Try changing your search or filters.</p>
+    </div>
+  )}
+</div>
+
               </div>
               <div className="table-foot pager">
                 <span>Showing {filteredReservations.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredReservations.length)} of {filteredReservations.length} ({reservations.length} total)</span>

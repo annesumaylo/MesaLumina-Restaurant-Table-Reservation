@@ -1,5 +1,4 @@
 <?php
-
 require_once __DIR__ . '/_auth.php';
 
 start_api_session();

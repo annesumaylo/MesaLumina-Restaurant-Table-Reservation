@@ -21,7 +21,9 @@ switch ($method) {
 
             $stmt = db()->query(
                 "SELECT r.*, u.name AS diner_name,
-                        t.table_number, ts.slot_name
+                        t.table_number, ts.slot_name,
+ts.start_time,
+ts.end_time
                  FROM reservations r
                  JOIN users u ON r.diner_id = u.id
                  JOIN restaurant_tables t ON r.table_id = t.id
@@ -33,7 +35,9 @@ switch ($method) {
         }
 
         $stmt = db()->prepare(
-            "SELECT r.*, t.table_number, ts.slot_name
+            "SELECT r.*, t.table_number, ts.slot_name,
+ts.start_time,
+ts.end_time
              FROM reservations r
              JOIN restaurant_tables t ON r.table_id = t.id
              JOIN time_slots ts ON r.slot_id = ts.id
